@@ -13,20 +13,26 @@ This file governs all AI coding agents (Claude Code, Codex, Gemini) and human co
 ```text
 geo-bench/
 ├── AGENTS.md                 # This file
-├── BRD.md                    # Approved v2.0 Business Requirements Document
+├── CLAUDE.md                 # Claude Code entry point (imports this file)
+├── BRD.md                    # Approved v2.1 Business Requirements Document
 ├── docker-compose.yml        # Local Lakekeeper + Postgres + MinIO stack
-├── Makefile                  # Canonical commands (up, ingest, bench, test, lint)
+├── justfile                  # Canonical commands (up, ingest, bench, test, lint); run `just --list`
+├── .claude/                  # Subagents, skills, guardrail hooks and permissions
 ├── configs/
 │   ├── scales.yaml           # Pinned Overture release ID, Paris & Metro France bboxes
 │   ├── layouts.yaml          # L1 (upstream), L2 (Hilbert), L3 (H3 + Hilbert)
 │   └── pricing.yaml          # EC2 Spot $/hr and S3 GET/LIST/storage rates
 ├── specs/
-│   └── FR-XX-<slug>/
+│   ├── INDEX.md              # Status board: one row per spec
+│   ├── _templates/           # requirements / design / tasks templates
+│   └── <FR|NFR>-XX-<slug>/
 │       ├── requirements.md   # User stories + EARS acceptance criteria
 │       ├── design.md         # Interfaces, SQL contracts, rejected options
 │       └── tasks.md          # Ordered checklist, each linked to a test
 ├── docs/
 │   ├── adr/                  # One ADR per major decision
+│   ├── decisions.md          # One dated line per smaller decision, newest first
+│   ├── cost-log.md           # Every AWS run against the US$10 cap
 │   └── methodology.md        # Hardware, CRS, run protocol, threats to validity
 ├── src/geobench/
 │   ├── ingest/               # Overture extraction & L1–L3 Iceberg writers
@@ -35,7 +41,7 @@ geo-bench/
 │   ├── runner/               # Resumable YAML runner, cold/warm isolation, metrics
 │   ├── validator/            # Tiered correctness checks + EXPLAIN plan assertions
 │   └── reporting/            # Results Parquet/JSON writer, README/matrix generator
-├── infra/                    # OpenTofu (AWS us-west-2 Spot EC2 + S3 + Budgets)
+├── infra/                    # Pulumi in Python (AWS us-west-2 Spot EC2 + S3 + Budgets) + policy pack
 ├── web/                      # Static dashboard + MapLibre/deck.gl skew explorer
 ├── tests/                    # Unit tests + 10k-row micro-fixture integration tests
 └── results/                  # Versioned Parquet + JSON manifests (harness-only)
@@ -43,9 +49,11 @@ geo-bench/
 
 ## 3. Spec-Driven Workflow
 
-1. **Before writing code**, read `/specs/FR-XX-<slug>/{requirements.md, design.md, tasks.md}`. If a spec does not exist for the task, draft it and stop for human approval before implementing.
-2. **PR discipline:** Every PR title must include its spec ID (e.g., `feat(FR-04): resumable benchmark runner`). Every acceptance criterion must map to at least one automated test.
-3. **High-scrutiny zones:** Changes to `src/geobench/runner/`, `src/geobench/validator/`, `src/geobench/workloads/`, and `infra/` require line-by-line human review.
+1. **Before writing code**, read `/specs/<ID>-<slug>/{requirements.md, design.md, tasks.md}` and check its status in `specs/INDEX.md`. Only `Approved` specs may be built. If a spec does not exist for the task, draft it from `specs/_templates/` and stop for human approval before implementing.
+2. **PR discipline:** Every PR title must include its spec ID, `FR-XX` or `NFR-XX` (e.g., `feat(FR-04): resumable benchmark runner`). One task from `tasks.md` is one PR. Every acceptance criterion has an ID (`FR-04-AC2`) and at least one test marked `@pytest.mark.ac("FR-04-AC2")`; `just spec-check` enforces this.
+3. **High-scrutiny zones:** Changes to `src/geobench/runner/`, `src/geobench/validator/`, `src/geobench/workloads/`, `src/geobench/engines/`, and `infra/` require line-by-line human review.
+4. **Agents and threads:** Each spec runs in its own project thread on its own branch (`feat/<ID>-<slug>`). Roles live in `.claude/agents/`: `spec-author`, `builder`, `verifier`, `infra-author`, `bench-operator`, `docs-writer`. Every PR gets a `verifier` review before human review.
+5. **Logs:** Record judgement calls in `docs/decisions.md` (one line, newest first) in the same PR; major decisions get an ADR in `docs/adr/`.
 
 ## 4. Technical Contracts (Do Not Violate)
 
@@ -72,9 +80,9 @@ geo-bench/
 
 ## 5. Hard Guardrails (Do-Not-Touch Rules)
 
-- **NEVER** run `tofu apply`, `terraform apply`, `aws ec2 run-instances`, or any paid cloud command. A human executes all cloud runs.
+- **NEVER** run `pulumi up`, `pulumi destroy`, `pulumi refresh`, `pulumi stack rm`, `pulumi import`, any `aws` write command, or any paid cloud command. Agents may run `pulumi preview` only. A human executes all cloud runs. Pulumi state uses the local file backend (`pulumi login --local`).
 - **NEVER** provision AWS NAT Gateways, EMR, EKS, RDS, AWS Glue ETL/Crawlers, or S3 Tables in `infra/`. Use plain Spot EC2s in a public subnet + a free S3 VPC Gateway Endpoint + EC2 3-hr auto-terminate (`shutdown -h +180`) + 7-day S3 lifecycle expiration.
-- **NEVER** hand-edit files in `/results/` or manually type benchmark numbers into `README.md`. Use `make report` / CI regeneration.
+- **NEVER** hand-edit files in `/results/` or manually type benchmark numbers into `README.md`. Use `just report` / CI regeneration.
 - **NEVER** commit raw or joined W2 (Places × Divisions) datasets to git or GitHub Pages (ODbL share-alike risk). Only publish aggregate benchmark metrics, timings, and partition metadata.
 - **NEVER** run full Paris or France benchmarks inside PR GitHub Actions. PR CI runs strictly on the 10k-row neighborhood micro-fixture.
 
@@ -83,15 +91,19 @@ geo-bench/
 ```bash
 # Local lakehouse (MinIO + Postgres + Lakekeeper)
 docker compose up -d
-make bootstrap-catalog
+just bootstrap-catalog
 
 # Development checks (must pass before any PR)
-make lint          # ruff + mypy + sqlfluff
-make test          # pytest unit + 10k-row micro-fixture integration
+just lint          # ruff + mypy + sqlfluff
+just test          # pytest unit + 10k-row micro-fixture integration
+just spec-check    # every acceptance criterion of an approved spec has a test
 
 # Benchmark lifecycle
-make ingest SCALE=paris
-make build-layouts SCALE=paris
-make bench SCALE=paris
-make report        # Regenerate README metrics, recommendation matrix & web data
+just ingest paris
+just build-layouts paris
+just bench paris
+just report        # Regenerate README metrics, recommendation matrix & web data
+
+# Infrastructure (agents: preview only)
+just infra-preview # pulumi preview with the policy pack
 ```

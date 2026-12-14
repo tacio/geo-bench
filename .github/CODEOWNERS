@@ -1,0 +1,9 @@
+# High-scrutiny zones (AGENTS.md section 3): line-by-line human review.
+/src/geobench/runner/     @tacio
+/src/geobench/validator/  @tacio
+/src/geobench/workloads/  @tacio
+/src/geobench/engines/    @tacio
+/infra/                   @tacio
+/.claude/                 @tacio
+/AGENTS.md                @tacio
+/BRD.md                   @tacio
