@@ -7,13 +7,13 @@ pyproject.toml          # project "geobench", requires-python ">=3.12,<3.13", sr
 uv.lock                 # committed; CI and `just setup` use `uv sync --locked`
 justfile                # canonical commands (below)
 .sqlfluff               # dialect = duckdb, templater = jinja
-configs/scales.yaml     # release + micro scale (FR-01 adds paris, france)
+configs/scales.yaml     # FR-00: top-level release + micro scale (bbox); FR-01 adds source_root, s3_region, ingest.batch_rows, micro.source_root and the paris, france scales
 src/geobench/__init__.py
 src/geobench/catalog/bootstrap.py
 src/geobench/devtools/spec_check.py
 src/geobench/devtools/make_fixture.py
 tests/conftest.py
-tests/fixtures/micro/{buildings,places,segments,division_areas}.parquet
+tests/fixtures/micro/release/<release>/theme=<theme>/type=<type>/part-0.parquet  # buildings/building, places/place, transportation/segment, divisions/division_area
 tests/fixtures/micro/manifest.json
 tests/fixtures/micro/NOTICE.md
 .github/workflows/ci.yml
@@ -60,14 +60,20 @@ def main(argv: list[str] | None = None) -> int: ...                      # 0 OK,
 
 ### Micro-fixture
 - Area: a Paris neighbourhood inside the future Paris bbox, default `[2.350, 48.853, 2.370, 48.866]` (Le Marais / République), stored as `scales.micro.bbox` in `configs/scales.yaml`.
-- Release: `release` in `configs/scales.yaml` (format `yyyy-mm-dd.x`), shared with FR-01 so the fixture and Paris come from the same release.
+- Release: top-level `release` in `configs/scales.yaml` (format `yyyy-mm-dd.x`; `2026-11-18.0` as proposed with FR-01), shared with FR-01 so the fixture and Paris come from the same release.
+- Layout mirrors Overture, `release/<release>/theme=<theme>/type=<type>/*.parquet`, so FR-01's reader runs unchanged on the fixture by pointing `micro.source_root` at `tests/fixtures/micro`.
 - Row quotas (total ≤ 10,000): buildings ≤ 6,000, segments ≤ 2,500, places ≤ 1,400, division areas ≤ 100. Each theme is selected by `bbox` intersection, then `ORDER BY id LIMIT <quota>` for determinism.
-- Columns: `id`, `geometry` (WKB), `bbox` struct, plus theme columns: buildings `subtype, class, height`; places `names.primary, categories.primary, confidence`; segments `subtype, class`; division areas `subtype, class, names.primary, division_id`.
+- Geometry stays the upstream GeoParquet `geometry` column with its `geo` file metadata (written by DuckDB `COPY ... (FORMAT parquet)` from the spatial `GEOMETRY` type); FR-01 converts it with `ST_AsWKB`.
+- Columns (agreed with FR-01), besides `id, geometry, bbox, version`:
+  - buildings/building: `subtype, class, height, num_floors, is_underground, names`
+  - places/place: `basic_category, confidence, operating_status, names`
+  - transportation/segment: `subtype, class, names`
+  - divisions/division_area: `subtype, class, division_id, country, region, admin_level, is_land, is_territorial, names`
 - `manifest.json`:
 ```json
 {"release": "<yyyy-mm-dd.x>", "bbox": [xmin, ymin, xmax, ymax], "crs": "EPSG:4326",
  "builder_version": "<geobench version>", "duckdb_version": "<x.y.z>",
- "files": {"buildings.parquet": {"rows": 0, "sha256": "<hex>"}, "...": {}}}
+ "files": {"release/<release>/theme=buildings/type=building/part-0.parquet": {"rows": 0, "sha256": "<hex>"}, "...": {}}}
 ```
 
 ### CI (`.github/workflows/ci.yml`)
@@ -97,6 +103,7 @@ None. FR-00 lints SQL but ships none; `.sqlfluff` sets `dialect = duckdb` as the
 - Python 3.13: chosen 3.12 because it is the safest common version for pyspark, `apache-sedona` and pyiceberg wheels in FR-15; revisit then.
 - Downloading the fixture in CI: makes PR CI depend on Overture S3 and on a release that can be pruned; the committed fixture is deterministic and offline.
 - Synthetic fixture: would not exercise real Overture schema, GERS IDs or skew.
+- Pre-converting the fixture to WKB + `bbox`: FR-01 would need a second code path for CI; keeping upstream form lets FR-01 test its real ingest on the fixture.
 - `spec-check` via `pytest --collect-only`: imports every test module and its heavy engine dependencies; a static AST scan is fast and needs no engine imports.
 - Lakekeeper `latest-main`: unpinned, violates NFR-01.
 - Action version tags (`@v3`) instead of SHAs: tags are mutable; a SHA with a tag comment is reviewable and Dependabot can bump it.
