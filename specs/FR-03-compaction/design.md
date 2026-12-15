@@ -110,7 +110,8 @@ mismatch: `CALL lakekeeper.system.rollback_to_snapshot('<table>', <snapshot_befo
 2. For each table, record the current snapshot, file count, bytes and rows from `inspect.files()`.
 3. Run `rewrite_data_files` (sort on `hilbert_key`) in one Spark session; read the result row.
 4. Check rows and the `id` digest against the snapshot from step 2; on mismatch roll back.
-5. Emit one JSON log record per table (FR-03-AC9).
+5. Re-run FR-02's `layouts.checks` order checks on the compacted table, then emit one JSON log
+   record per table (FR-03-AC9).
 6. `just layout-stats <scale>`: read `inspect.files()` for every L1–L3 table, write
    `layout_files.parquet`, then compute and write `layout_summary.json`.
 
@@ -141,9 +142,9 @@ mismatch: `CALL lakekeeper.system.rollback_to_snapshot('<table>', <snapshot_befo
 - Spark rewrites a whole France L2 table in one job on the AWS Spot node → fits the 4-hour
   single-node budget only if run there; time it at Paris first and log it in `docs/cost-log.md`
   with the France estimate before Tacio runs it.
-- Parquet settings in Spark differ from FR-02's PyIceberg writer (compression, row group size) →
-  set `write.parquet.compression-codec` and `write.parquet.row-group-size-bytes` as table
-  properties in FR-02 so both writers use the same values; FR-03 does not override them.
+- Parquet settings in Spark could differ from FR-02's PyIceberg writer → FR-02 sets
+  `write.parquet.compression-codec` (zstd) and `write.parquet.row-group-size-bytes` (128 MiB)
+  as table properties from `layouts.yaml`; Spark reads them, and FR-03 does not override them.
 - The `id` digest could collide → use two independent 64-bit hashes; a collision on both is
   negligible at ~10^8 rows.
 - Small L3 cells stay as one small file each → expected skew, reported by `small_file_count`,
