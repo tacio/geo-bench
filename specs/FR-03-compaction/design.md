@@ -120,12 +120,12 @@ mismatch: `CALL lakekeeper.system.rollback_to_snapshot('<table>', <snapshot_befo
   size, so files land far below the target on disk (the reason FR-03 exists; see PR #3336).
 - Custom Python rewrite (DuckDB sorts by `ST_Hilbert`, rolling Parquet writer, PyIceberg
   overwrite commit): keeps the Hilbert key out of the schema, but re-implements file sizing,
-  partition grouping and atomic replace that Iceberg already has. Fallback only if Tacio rejects
-  a stored `hilbert_key`.
+  partition grouping and atomic replace that Iceberg already has. Not needed: Tacio chose a stored
+  `hilbert_key` on 2026-12-15.
 - `strategy => 'binpack'`: does not guarantee row order inside the new files, so it can undo the
   Hilbert order that L2 and L3 are built to test.
 - `sort_order => 'zorder(...)'`: Z-order is not Hilbert; the BRD names Hilbert.
-- Compacting L1: L1 is the upstream-order baseline (AGENTS.md); see Open question 2.
+- Compacting L1: L1 is the upstream-order baseline (AGENTS.md); see Open question 1.
 
 ## Sources
 - [Iceberg Spark procedures, `rewrite_data_files` arguments and sort examples](https://apache.googlesource.com/iceberg-docs/+/refs/heads/1.0.0/docs/content/spark-procedures.md); re-check against the Iceberg Spark runtime version FR-00 pins.

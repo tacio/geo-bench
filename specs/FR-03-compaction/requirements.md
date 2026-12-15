@@ -50,22 +50,20 @@ logged with `status: "noop"` (covered by FR-03-AC1 "at most one" and FR-03-AC9).
 - Drawing the file-size map (FR-10) or the dashboard charts (FR-09).
 - Expiring old snapshots and removing orphan files on S3; the 7-day S3 lifecycle covers AWS (NFR-03).
 
+## Decided
+- 2026-12-15, Tacio: FR-02 stores `hilbert_key` (long) on L2 and L3 and sets it as the Iceberg
+  table sort order (L3: within each `h3_cell` partition), so the `sort` rewrite keeps Hilbert order.
+
 ## Open questions
-1. **Hilbert key column (blocks T2).** FR-02 does not store the Hilbert key; it records it as
-   `ST_Hilbert` of the bbox centre in the `geobench.sort` table property. Iceberg's `sort`
-   rewrite can only sort by columns, so without a stored key a rewrite cannot keep the Hilbert
-   order. Recommendation: FR-02 stores `hilbert_key` (long) on L2 and L3 and sets it as the
-   Iceberg table sort order (L3: within each `h3_cell` partition). The alternative is a custom
-   rewrite in Python (see design.md, Rejected options). Tacio decides.
-2. **L1 compaction.** This draft follows the BRD and AGENTS.md: L1 keeps upstream files as
+1. **L1 compaction.** This draft follows the BRD and AGENTS.md: L1 keeps upstream files as
    written and is never compacted (FR-03-AC2). L1 file sizes still appear in the export, so the
    difference is visible. Confirm.
-3. **Size tolerance.** "~128 MB" is made testable with Iceberg's own defaults: no file above
+2. **Size tolerance.** "~128 MB" is made testable with Iceberg's own defaults: no file above
    1.8 × target, and few files under 0.75 × target per partition (FR-03-AC3). At L3 Paris
    (res 6) most H3 cells hold far less than 128 MB, so most L3 files will be one small file
    per cell; that is the skew the benchmark wants to show, not a defect. Confirm the band.
-4. **Export location.** Draft path: `results/layouts/<scale>/<release_id>/`, written only by
+3. **Export location.** Draft path: `results/layouts/<scale>/<release_id>/`, written only by
    `just layout-stats`. FR-08 may move it into the versioned results layout. Confirm.
-5. **Compaction engine.** The draft uses Spark (`rewrite_data_files`), the same Spark + Iceberg
+4. **Compaction engine.** The draft uses Spark (`rewrite_data_files`), the same Spark + Iceberg
    runtime FR-15 needs for Sedona on Spark. That means FR-03 needs the Spark runtime pinned by
    FR-00 before FR-15 is built. Confirm that ordering.

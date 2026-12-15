@@ -3,7 +3,7 @@
 One task is one PR. Each task names the test that proves it and the ACs it covers.
 Tests run on the 10k-row fixture against local Lakekeeper + MinIO with a small target
 (`target_file_size_bytes: 65536`) so each fixture table compacts into several files.
-T2 is blocked until Open question 1 (stored `hilbert_key`) is settled with FR-02.
+T2 needs FR-02's stored `hilbert_key` column and table sort order (decided 2026-12-15).
 
 - [ ] T1 `compaction` block in `configs/layouts.yaml`, `CompactionConfig` loader, L1 refusal -> tests/ingest/test_compact.py::test_l1_is_never_compacted (covers FR-03-AC2)
 - [ ] T2 `compact_table` through Spark `rewrite_data_files` (sort on `hilbert_key`), one commit per table, JSON log record, rerun as a no-op -> tests/ingest/test_compact.py::test_compaction_commits_one_snapshot, tests/ingest/test_compact.py::test_second_run_is_noop, tests/ingest/test_compact.py::test_log_record_fields (covers FR-03-AC1, FR-03-AC9)
