@@ -6,7 +6,7 @@ Branch: `feat/<ID>-<slug>`. Each spec runs in its own project thread.
 
 | Spec | Title | Status | Tier | Depends on | Day | Branch | PR |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| FR-00 | foundation: Python project, lockfile, justfile, CI, 10k-row fixture, pinned compose, `just bootstrap-catalog`, `just spec-check` | To draft | Standard | none | 1 | | |
+| FR-00 | foundation: Python project, lockfile, justfile, CI, 10k-row fixture, pinned compose, `just bootstrap-catalog`, `just spec-check` | Draft | Standard | none | 1 | `feat/FR-00-foundation` | |
 | FR-01 | ingest: Overture extract clipped to Paris and Metro France, release ID and GERS IDs | To draft | Standard | FR-00 | 1 | | |
 | FR-02 | layouts: L1, L2, L3 from one snapshot via `layouts.yaml` | To draft | Standard | FR-01 | 1 | | |
 | FR-03 | compaction: ~128 MB files, file count and size distribution export | To draft | Standard | FR-02 | 1 | | |
