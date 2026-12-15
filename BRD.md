@@ -1,4 +1,4 @@
-# geo-bench — Business Requirements Document (v2.0)
+# geo-bench — Business Requirements Document (v2.1)
 
 Dec 14, 2026 · @Tácio Filipe Vasconcelos de Medeiros · Repo: `github.com/tacio/geo-bench` · Status: Approved for Phase 0
 
@@ -49,7 +49,7 @@ Teams migrating geospatial workloads from PostGIS or proprietary cloud warehouse
 | Metric | Target |
 | --- | --- |
 | Benchmark coverage | 3 engines × 3 layouts × 5 workloads at Paris (local) and Metropolitan France (AWS) scales |
-| Reproducibility | Fresh clone to Paris results in under 30 min via `make bench SCALE=paris` |
+| Reproducibility | Fresh clone to Paris results in under 30 min via `just bench paris` |
 | Result correctness | Tiered validation passes across all engines (exact ID sets for W1/W2; $\epsilon$-tolerance for W3–W5) + `EXPLAIN` plan assertions |
 | Cloud spend | Hard cap **<= US\$10.00** total (alerts at \$3, \$6, \$8; auto-terminating Spot EC2s) |
 | Recruiter clarity | 3 of 3 non-engineer reviewers state the key finding after 60 s on the README |
@@ -113,15 +113,17 @@ Teams migrating geospatial workloads from PostGIS or proprietary cloud warehouse
 | FR-12 | Docs | CI script regenerates README key numbers and charts from latest committed results | Should |
 | FR-13 | Cost | Config-driven \$/query model incorporating compute $/hr (equal-budget Spot), bytes scanned, and S3 GET/LIST request rates | Must |
 | FR-14 | Stretch (v1.1) | S2/Geohash layouts, Iceberg v3 native geometry probe, and `MERGE INTO` incremental changelog benchmark | Could |
+| FR-15 | Engines | One adapter interface for DuckDB Spatial, SedonaDB (PyIceberg `plan_files()` -> `sd.read_parquet`) and Apache Sedona on Spark, each attached to Lakekeeper | Must |
+| FR-16 | Workloads | W1–W5 SQL templates with `bbox` and `h3_pushdown` modes and `EPSG:2154` projection for W3/W4 | Must |
 
 ## Non-functional requirements
 
 | ID | Category | Requirement |
 | --- | --- | --- |
-| NFR-01 | Reproducibility | Pinned versions (lockfiles, Docker image tags/digests, Overture release ID); `make bench SCALE=paris` |
+| NFR-01 | Reproducibility | Pinned versions (lockfiles, Docker image tags/digests, Overture release ID); `just bench paris` |
 | NFR-02 | Portability | Identical Lakekeeper REST catalog and code across local MinIO and AWS S3 `us-west-2` (config-only switch) |
 | NFR-03 | Cost control | **US\$10 hard cap**: AWS Budgets at \$3/\$6/\$8, EC2 3-hr auto-terminate (`shutdown -h +180`), 7-day S3 lifecycle expiration, zero NAT Gateways / EMR / EKS / RDS / S3 Tables |
-| NFR-04 | Infrastructure as code | All AWS resources defined in OpenTofu (public subnet + free S3 VPC Gateway Endpoint); nothing created manually |
+| NFR-04 | Infrastructure as code | All AWS resources defined in Pulumi (Python, local file state backend), checked by a Pulumi policy pack (public subnet + free S3 VPC Gateway Endpoint); nothing created manually |
 | NFR-05 | Observability | Structured JSON logs, saved `EXPLAIN` plans, and full run manifest per execution |
 | NFR-06 | Code quality | PR CI runs lint, type checks, unit tests, and a **10k-row micro-fixture** integration test; full Paris integration runs locally/on merge |
 | NFR-07 | Security | No secrets in repo; least-privilege IAM instance profiles; security group locked to operator IP |
@@ -133,7 +135,7 @@ Teams migrating geospatial workloads from PostGIS or proprietary cloud warehouse
 
 - Every FR maps to `/specs/FR-XX-<name>/{requirements.md, design.md, tasks.md}`.
 - Human approves specs, runner/correctness PRs (`FR-04`–`FR-07`), and every paid cloud command.
-- Agents **never** run `tofu apply`, launch AWS jobs, or hand-edit `/results` or README metrics.
+- Agents **never** run `pulumi up` / `pulumi destroy` (only `pulumi preview`), launch AWS jobs, or hand-edit `/results` or README metrics.
 - Every PR cites its spec ID and passes micro-fixture CI before merge.
 
 ## Budget plan (US\$10.00 hard cap, AWS `us-west-2`)
@@ -155,7 +157,7 @@ Teams migrating geospatial workloads from PostGIS or proprietary cloud warehouse
 | **Day 2 (Dec 15)** | Harness, W1–W5 & correctness | YAML runner, all 3 engines, `EPSG:2154` W3/W4, tiered validator + `EXPLAIN` assertions, micro-fixture CI green |
 | **Day 3 (Dec 16)** | Full Paris benchmark | Cold/warm Paris matrix complete; cost model verified; versioned results committed |
 | **Day 4 (Dec 17)** | Portfolio site live | Interactive dashboard, Paris MapLibre skew explorer, auto-generated README hero & matrix live on GitHub Pages |
-| **Day 5 (Dec 18)** | Metropolitan France AWS Spot run | OpenTofu up -> unattended France run (~\$5–\$6) -> results pulled -> `tofu destroy` verified |
+| **Day 5 (Dec 18)** | Metropolitan France AWS Spot run | `pulumi up` -> unattended France run (~\$5–\$6) -> results pulled -> `pulumi destroy` verified |
 | **Day 6 (Dec 19)** | Planet probe & engineering docs | Optional direct-S3 planet read probe; Methodology page, ADRs, and AI-agent build telemetry |
 | **Day 7 (Dec 20)** | Launch & distribution | 60-second recruiter test, 2-minute demo video, LinkedIn/blog launch post |
 
@@ -164,3 +166,10 @@ Teams migrating geospatial workloads from PostGIS or proprietary cloud warehouse
 | Role | Name | Decision |
 | --- | --- | --- |
 | Project owner and approver | Tácio Filipe Vasconcelos de Medeiros | Approved (v2.0) |
+
+## Changelog
+
+| Version | Date | Change |
+| --- | --- | --- |
+| v2.1 | Dec 14, 2026 | Infrastructure as code moves from OpenTofu to Pulumi (Python, local state); task runner moves from make to `just`; new specs FR-15 (engine adapters) and FR-16 (workloads) |
+| v2.0 | Dec 14, 2026 | Approved for Phase 0 |
