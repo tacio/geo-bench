@@ -60,9 +60,9 @@ def main(argv: list[str] | None = None) -> int: ...                      # 0 OK,
 
 ### Micro-fixture
 - Area: a Paris neighbourhood inside the future Paris bbox, default `[2.350, 48.853, 2.370, 48.866]` (Le Marais / République), stored as `scales.micro.bbox` in `configs/scales.yaml`.
-- Release: top-level `release` in `configs/scales.yaml` (format `yyyy-mm-dd.x`; `2026-11-18.0` as proposed with FR-01), shared with FR-01 so the fixture and Paris come from the same release.
+- Release: top-level `release` in `configs/scales.yaml` (format `yyyy-mm-dd.x`; pinned to `2026-11-18.0`), shared with FR-01 so the fixture and Paris come from the same release.
 - Layout mirrors Overture, `release/<release>/theme=<theme>/type=<type>/*.parquet`, so FR-01's reader runs unchanged on the fixture by pointing `micro.source_root` at `tests/fixtures/micro`.
-- Row quotas (total ≤ 10,000): buildings ≤ 6,000, segments ≤ 2,500, places ≤ 1,400, division areas ≤ 100. Each theme is selected by `bbox` intersection, then `ORDER BY id LIMIT <quota>` for determinism.
+- Row quotas (total ≤ 10,000): buildings ≤ 6,000, segments ≤ 2,500, places ≤ 1,400, division areas ≤ 100. Each theme is selected by `bbox` intersection, then `ORDER BY id LIMIT <quota>` for determinism. Division areas keep every subtype, the France country and Île-de-France region polygons included (unclipped, so W2 containment stays correct).
 - Geometry stays the upstream GeoParquet `geometry` column with its `geo` file metadata (written by DuckDB `COPY ... (FORMAT parquet)` from the spatial `GEOMETRY` type); FR-01 converts it with `ST_AsWKB`.
 - Columns (agreed with FR-01), besides `id, geometry, bbox, version`:
   - buildings/building: `subtype, class, height, num_floors, is_underground, names`

@@ -53,8 +53,11 @@ defence. FR-00 produces no benchmark numbers.
 - Pulumi, `just infra-preview` and the policy pack (NFR-04).
 - Branch protection on `main` (a GitHub setting Tacio owns; CI only reports status).
 
+## Resolved questions (Tacio, 2026-12-14)
+- Fixture licensing: committing about 10k raw Overture rows is OK, with `NOTICE.md` attribution and no W2 join.
+- Fixture size: 10,000 rows in total across the four themes.
+- Division areas: include every subtype whose `bbox` intersects the fixture bbox, including the France country and Île-de-France region polygons.
+- Release pin: `2026-11-18.0`, shared with FR-01.
+
 ## Open questions
-- Fixture licensing: is committing ~10k raw Overture rows (with `NOTICE.md` attribution, no W2 join) acceptable under the ODbL rule in AGENTS.md section 5? The guardrail names raw *or joined W2* data; this draft reads it as "never commit the W2 inputs together or their join". The alternative is to cache the fixture in GitHub Actions and download it at CI time, which breaks AC18's no-network rule.
-- Fixture size: "10k-row" read as 10,000 rows in total across the four themes (quotas in design.md). Should it be 10,000 *buildings* plus everything in the same bbox instead?
-- Division areas: keep only subtypes below `region` (locality, borough/macrohood, neighborhood, microhood) to keep the fixture small, or include the France country and Île-de-France region polygons too?
-- Release pin: FR-01 proposes `2026-11-18.0` (`2026-12-16.0` is a breaking-change release). Confirm, since the fixture is built from the same pin.
+- None.
