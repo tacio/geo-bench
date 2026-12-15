@@ -148,4 +148,4 @@ mismatch: `CALL lakekeeper.system.rollback_to_snapshot('<table>', <snapshot_befo
 - The `id` digest could collide → use two independent 64-bit hashes; a collision on both is
   negligible at ~10^8 rows.
 - Small L3 cells stay as one small file each → expected skew, reported by `small_file_count`,
-  not treated as failure (Open question 3).
+  not treated as failure (Open question 2).
