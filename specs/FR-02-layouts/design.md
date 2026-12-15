@@ -76,16 +76,17 @@ Recipe: `just build-layouts <scale>` calls it with the scale only.
 
 ### Layout table schema
 Source columns are copied unchanged (FR-01 owns them; at least `id`, `geometry` as WKB
-`binary`, `bbox` struct of four `double`). L3 adds one column:
+`binary`, `bbox` struct of four `double`). L2 and L3 add columns; L1 keeps the source schema:
 
 | Column | Iceberg type | Layouts | Meaning |
 | --- | --- | --- | --- |
+| `hilbert_key` | `long` | L2, L3 | `ST_Hilbert` of the `bbox` centre over the scale bbox (`UINTEGER`, cast to `long`). Stored so that Iceberg sort compaction in FR-03 can keep the order (decision 2026-12-15). |
 | `h3_cell` | `long` | L3 | H3 cell of the `bbox` centre at the scale's resolution. H3 indexes fit in 63 bits, so the DuckDB `UBIGINT` casts to `long` without loss. |
 
-Partition specs: L1 and L2 unpartitioned; L3 `identity(h3_cell)`. Iceberg sort order: L1 and L2
-unsorted in metadata (Iceberg sort orders cannot express a Hilbert function); L3 declares
-`h3_cell ASC` so that engines know rows are clustered by cell. The Hilbert order is recorded in
-the property `geobench.sort = hilbert(bbox_centre, scale_bbox, uint32)`.
+Partition specs: L1 and L2 unpartitioned; L3 `identity(h3_cell)`. Iceberg sort orders: L1
+unsorted; L2 `hilbert_key ASC`; L3 `h3_cell ASC, hilbert_key ASC` (within each partition). FR-03
+compacts with `rewrite_data_files` strategy `sort`, which uses these sort orders. How the key is
+computed is recorded in the property `geobench.sort = hilbert(bbox_centre, scale_bbox, uint32)`.
 
 Table properties set on every layout table (AC8, AC16):
 `geobench.source.table`, `geobench.source.snapshot-id`, `geobench.overture.release`,
@@ -110,20 +111,22 @@ ORDER BY list_position($files, filename), file_row_number;
 
 L2:
 ```sql
-SELECT s.*
+SELECT s.*,
+  ST_Hilbert(
+    (s.bbox.xmin + s.bbox.xmax) / 2, (s.bbox.ymin + s.bbox.ymax) / 2,
+    {'min_x': $xmin, 'min_y': $ymin, 'max_x': $xmax, 'max_y': $ymax}::BOX_2D
+  )::BIGINT AS hilbert_key
 FROM read_parquet($files) AS s
-ORDER BY ST_Hilbert(
-  (s.bbox.xmin + s.bbox.xmax) / 2, (s.bbox.ymin + s.bbox.ymax) / 2,
-  {'min_x': $xmin, 'min_y': $ymin, 'max_x': $xmax, 'max_y': $ymax}::BOX_2D
-), s.id;   -- id breaks ties so the order is deterministic
+ORDER BY hilbert_key, s.id;   -- id breaks ties so the order is deterministic
 ```
 
 L3:
 ```sql
 SELECT s.*,
+  <same hilbert_key expression as L2> AS hilbert_key,
   h3_latlng_to_cell((s.bbox.ymin + s.bbox.ymax) / 2, (s.bbox.xmin + s.bbox.xmax) / 2, $res)::BIGINT AS h3_cell
 FROM read_parquet($files) AS s
-ORDER BY h3_cell, ST_Hilbert(<same as L2>), s.id;
+ORDER BY h3_cell, hilbert_key, s.id;
 ```
 
 `$xmin..$ymax` are the scale's bbox from `configs/scales.yaml` (Metropolitan France is always
@@ -157,7 +160,7 @@ No plan assertions in FR-02: these are build queries, not benchmark workloads.
 ## Rejected options
 - **Spark `rewrite_data_files` with `zorder` or a sort strategy to build L2/L3:** needs a JVM for a local Paris build, and Z-order is not the Hilbert order the BRD names.
 - **Iceberg `bucket`/`truncate` transform on a Hilbert key for L2:** L2 must stay unpartitioned by definition; pruning must come only from file-level `bbox` min/max.
-- **Persisting the Hilbert key as a column in L2/L3:** changes the schema and file size versus L1 and invites engines to prune on it, which is not the comparison the BRD describes.
+- **Keeping the Hilbert key out of the table (only a function in `geobench.sort`):** Iceberg sort compaction can only sort by columns, so FR-03 would need a custom Python rewrite. Tacio chose the stored column on 2026-12-15. The cost is 8 bytes per row on L2/L3 and an extra column engines could prune on; the workloads (FR-16) never filter on `hilbert_key`, so `bbox`-mode SQL stays identical across L1–L3.
 - **H3 cover (multiple cells per row) for L3:** duplicates rows across partitions and breaks AC3's exact row parity.
 - **Reading the source with `scan().to_arrow()`:** loads the whole snapshot into memory; banned for Paris and France by AGENTS.md.
 - **Building L2/L3 from L1 instead of from the source:** adds a dependency on L1's write; all three read the same pinned source snapshot directly.
