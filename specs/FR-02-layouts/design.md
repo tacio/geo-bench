@@ -6,7 +6,10 @@
 ```yaml
 version: 1
 target_file_size_bytes: 134217728   # 128 MiB, set as write.target-file-size-bytes (AC8)
-max_rows_per_batch: 2_000_000        # upper bound per Arrow batch handed to the writer (AC13)
+max_rows_per_batch: 500_000          # upper bound per Arrow batch; keeps one batch under the 128 MiB target (AC13)
+parquet:
+  compression_codec: zstd            # write.parquet.compression-codec (AC8)
+  row_group_size_bytes: 134217728    # write.parquet.row-group-size-bytes (AC8)
 hilbert:
   bounds: scale_bbox                 # ST_Hilbert bounds = the scale's bbox from configs/scales.yaml
 themes: [buildings, places, segments, division_areas]   # names follow FR-01 (open question)
@@ -23,7 +26,7 @@ layouts:
     h3_resolution:
       paris: 6
       france: 4
-      fixture: 6                     # 10k-row micro-fixture is a Paris neighbourhood
+      micro: 6                       # 10k-row micro-fixture (FR-01 scale `micro`) is a Paris neighbourhood
 ```
 
 The config hash (`geobench.config-hash`) is the SHA-256 of the canonical JSON of the parsed
@@ -84,10 +87,10 @@ unsorted in metadata (Iceberg sort orders cannot express a Hilbert function); L3
 `h3_cell ASC` so that engines know rows are clustered by cell. The Hilbert order is recorded in
 the property `geobench.sort = hilbert(bbox_centre, scale_bbox, uint32)`.
 
-Table properties set on every layout table (AC2, AC8):
+Table properties set on every layout table (AC8, AC16):
 `geobench.source.table`, `geobench.source.snapshot-id`, `geobench.overture.release`,
 `geobench.layout`, `geobench.config-hash`, `geobench.sort`, `geobench.h3-resolution` (L3 only),
-`write.target-file-size-bytes = 134217728`.
+`write.target-file-size-bytes = 134217728`, `write.parquet.compression-codec`, `write.parquet.row-group-size-bytes`.
 
 ## SQL contracts
 
@@ -95,12 +98,14 @@ The builder plans the source files with PyIceberg (never `scan().to_arrow()` on 
 snapshot) and lets DuckDB order the rows. `$files` is the list of Parquet URIs from
 `table.scan(snapshot_id=...).plan_files()`, in manifest order.
 
-L1 (keeps upstream order: no `ORDER BY`, file order kept, single-threaded read so DuckDB cannot
-interleave files):
+L1 keeps the upstream order. The `ORDER BY` below only restates the order the source already
+has (source file position, then row position in the file), so it is not a re-sort in the sense
+of AGENTS.md §4. It is explicit so that the order is deterministic and AC5 is testable. The
+helper columns are excluded so L1 keeps the source schema (AC4):
 ```sql
-SET preserve_insertion_order = true;
-SELECT * FROM read_parquet($files, file_row_number = true, filename = true)
-ORDER BY list_position($files, filename), file_row_number;  -- explicit, so AC5 is testable
+SELECT * EXCLUDE (filename, file_row_number)
+FROM read_parquet($files, file_row_number = true, filename = true)
+ORDER BY list_position($files, filename), file_row_number;
 ```
 
 L2:
@@ -136,10 +141,13 @@ No plan assertions in FR-02: these are build queries, not benchmark workloads.
 4. Create the layout table with the schema, partition spec, sort order and properties above.
 5. Plan the source files for the pinned snapshot; run the layout's SQL in DuckDB (`spatial`, and
    `h3` for L3) and stream the result with `fetch_record_batch(max_rows_per_batch)`.
-6. Append each batch to the layout table in order. Batches are taken from one globally ordered
-   stream, so the concatenation of files keeps the L2 Hilbert order and the L3 (cell, Hilbert)
-   order (AC6, AC7). All appends for one table run inside one PyIceberg transaction where the
-   library allows it; otherwise each append is its own snapshot and the final snapshot is recorded.
+6. Append each batch to the layout table in order, one PyIceberg `append` call (and so one
+   snapshot) per batch. Batches are taken from one globally ordered stream, so ordering the
+   data files by data sequence number, then by path within one snapshot, gives back the L1
+   upstream order, the L2 Hilbert order and the L3 (cell, Hilbert) order (AC5, AC6, AC7). This
+   is the *build order* the tests use. `max_rows_per_batch` is set so that one batch stays
+   below the 128 MiB target, so each L1/L2 append writes exactly one data file and each L3
+   append writes one file per `h3_cell` in that batch. The final snapshot ID is recorded.
 7. Read back the new table's metadata (`inspect.files`) to count rows, files and bytes; emit the
    AC14 log line.
 8. Verification helpers (`geobench.ingest.layouts.checks`) compute row count, sorted `id` set,
@@ -166,6 +174,8 @@ No plan assertions in FR-02: these are build queries, not benchmark workloads.
 - **PyIceberg partitioned-write support:** partitioned `append` with an `identity` transform must work in the pinned PyIceberg version → T5 starts with a fixture test of a partitioned append; if it fails, fall back to writing one append per `h3_cell` group (still ordered).
 - **Many small L3 files before FR-03:** res 6 over Île-de-France gives a few hundred partitions; each batch can open a file per cell → expected; FR-03 compacts. Log `data_files` so the effect is visible.
 - **Batch boundaries break L2 file ranges (AC6):** a file's range can touch the next file's at a single key → AC6 allows end-point overlap only.
-- **Hilbert precision:** `ST_Hilbert` returns `UINTEGER` (16 bits per axis). Over Metropolitan France one cell is ~240 m × 160 m, so many small buildings share a key → `id` tie-breaker keeps the order deterministic.
+- **Hilbert precision:** `ST_Hilbert` returns `UINTEGER` (16 bits per axis). Over Metropolitan France one grid cell is about 18 m × 18 m (15.5° / 65536 by 10.5° / 65536), so small buildings can share a key → `id` tie-breaker keeps the order deterministic.
+- **PyIceberg bin-packing inside one `append`:** PyIceberg splits a large Arrow table into several files with its own bin-packing, which could put non-adjacent rows in one file and break AC5–AC7 → keep each batch below the target size so one append writes one file per partition, and assert that file count in the T3–T5 tests. Fallback if that does not hold: write ordered Parquet files with DuckDB `COPY` and register them with PyIceberg `add_files` (check name-mapping support in the three engines first).
+- **FR-03 compaction can undo the order:** a plain bin-pack rewrite would mix Hilbert ranges → FR-03 must keep the L2 Hilbert order and disjoint file ranges and the L3 per-file order, and re-run the `layouts.checks` helpers after compaction (hand-off noted in requirements.md, Out of scope).
 - **Memory at France scale:** DuckDB's `ORDER BY` spills to disk; `max_rows_per_batch` bounds the Arrow side → set `memory_limit` and `temp_directory` from config, log peak RSS.
 - **Lakekeeper image `latest-main` in compose:** the build is not reproducible until FR-00 pins it (NFR-01) → FR-02 depends on FR-00's pinned stack through FR-01.
