@@ -48,8 +48,11 @@ one pinned release.
 - The AWS France run: Tacio runs `just ingest france` on the Spot box under NFR-04; this spec only makes it a config switch (NFR-02).
 - Iceberg v3 native `geometry` type (FR-14, v1.1).
 
+## Decided
+- Release pinned to `2026-11-18.0` (Tacio, 2026-12-15). It stays on S3 until about mid-January, which covers the Day 5 France run; `2026-12-16.0` is a breaking-change release.
+- Country and region polygons (France, Île-de-France) stay in `division_areas` (Tacio, 2026-12-15, for the FR-00 fixture); the bbox intersect rule in FR-01-AC2 keeps them at every scale.
+
 ## Open questions
-- **Which release to pin?** Proposed: `2026-11-18.0`, the latest today. The next release, `2026-12-16.0`, is flagged as a quarterly breaking-change release and lands tomorrow, and Overture deletes releases from S3 after 60 days, so `2026-11-18.0` stays readable until about mid-January, which covers the Day 5 France run. Moving to `2026-12-16.0` means re-checking the column allowlist on Dec 16.
 - **Paris scale: city or Île-de-France?** The BRD says "Paris / Île-de-France". Proposed: the Île-de-France bbox `[1.44, 48.12, 3.56, 49.24]`. At H3 res 6 (about 36 km² per cell) the city of Paris (about 105 km²) is only a handful of cells, which makes L3 partitioning meaningless, while Île-de-France gives a few hundred cells with the dense-core-versus-rural skew the BRD wants.
 - **Which divisions?** Proposed: only `division_area` polygons (what W2 joins against), not `division` points or `division_boundary` lines.
 - **Column allowlist vs all upstream columns.** Proposed: a short allowlist per theme (see design.md) to keep the snapshot small and its schema stable across releases. Keeping every upstream column would be more faithful but makes the snapshot several times larger and breaks on the next schema change.

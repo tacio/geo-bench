@@ -7,7 +7,7 @@ FR-00 creates the file with the top-level `release` and the `micro` scale used f
 committed 10k-row fixture. FR-01 adds `source_root`, `s3_region`, `ingest.batch_rows`, and the
 `paris` and `france` scales:
 ```yaml
-release: "2026-11-18.0"            # FR-00; one pinned release for every scale (open question)
+release: "2026-11-18.0"            # FR-00; pinned by Tacio 2026-12-15
 source_root: "s3://overturemaps-us-west-2"   # FR-01
 s3_region: "us-west-2"                       # FR-01
 ingest:                                      # FR-01
